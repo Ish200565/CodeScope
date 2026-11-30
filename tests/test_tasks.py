@@ -1,3 +1,4 @@
+import pytest
 from app.models import Run
 from app.worker import tasks
 from app.worker.exceptions import PermanentError
@@ -30,8 +31,8 @@ def test_process_run_succeeds(client, monkeypatch):
     run_id = make_run(client)
     tasks.process_run.apply(args=[run_id])
     status, attempts, error, steps = get_run(run_id)
-    assert (status, attempts, error, steps) == ("succeeded", 1, None, 1)
-
+    assert (status, attempts, error, steps) == ("succeeded", 1, None, 4)
+    
 
 def test_permanent_error_fails_fast(client, monkeypatch):
     def boom(run):
@@ -52,3 +53,10 @@ def test_finished_run_is_skipped(client, monkeypatch):
     tasks.process_run.apply(args=[run_id])
     tasks.process_run.apply(args=[run_id])   # simulated redelivery
     assert get_run(run_id)[1] == 1           # still one attempt
+
+
+@pytest.fixture(autouse=True)
+def fake_github(monkeypatch):
+    monkeypatch.setattr(tasks, "get_installation_id", lambda repo: 1)
+    monkeypatch.setattr(tasks, "get_pr_files", lambda repo, pr, inst: [{"filename": "a.py"}])
+    monkeypatch.setattr(tasks, "set_status", lambda *a, **k: None)

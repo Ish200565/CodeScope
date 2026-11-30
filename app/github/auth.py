@@ -84,3 +84,9 @@ def get_installation_id(repo_full_name: str) -> int:
         raise TransientError(f"network error talking to GitHub: {e}") from e
     _check(resp)
     return resp.json()["id"]
+
+check_response = _check  
+
+
+def invalidate_token(installation_id: int) -> None:
+    _token_cache.pop(installation_id, None)

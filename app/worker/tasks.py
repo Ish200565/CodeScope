@@ -8,6 +8,8 @@ from app.db import SessionLocal
 from app.models import Run, StepRun, utcnow
 from app.worker.celery_app import celery_app
 from app.worker.exceptions import PermanentError, TransientError
+from app.github.auth import get_installation_id
+from app.github.client import get_pr_files, set_status
 
 logger = logging.getLogger(__name__)
 
@@ -43,14 +45,18 @@ def do_work(run: Run) -> None:
         raise TransientError(f"simulated flaky failure on attempt {run.attempts}")
     time.sleep(5)
 
-
 def mark_failed(db, run, message: str) -> None:
     run.status = "failed"
     run.error = message[:2000]
     run.finished_at = utcnow()
     db.commit()
     logger.error("run %s failed: %s", run.id, message)
-
+    if run.installation_id:
+        try:
+            set_status(run.repo_full_name, run.head_sha, "error",
+                       f"CodeScope failed: {message}", run.installation_id)
+        except Exception:   # reporting must never mask the original failure
+            logger.exception("could not report failure to GitHub for run %s", run.id)
 
 @celery_app.task(
     bind=True,
@@ -81,8 +87,27 @@ def process_run(self, run_id: str):
         logger.info("run %s started (attempt %s)", run.id, run.attempts)
 
         try:
+            if run.installation_id is None:
+                with step(db, run, "resolve_installation"):
+                    run.installation_id = get_installation_id(run.repo_full_name)
+                    db.commit()
+            inst = run.installation_id
+
+            with step(db, run, "set_pending"):
+                set_status(run.repo_full_name, run.head_sha, "pending",
+                           "CodeScope is reviewing this PR", inst)
+
+            with step(db, run, "fetch_files") as s:
+                files = get_pr_files(run.repo_full_name, run.pr_number, inst)
+                s.meta = {"file_count": len(files), "files": [f["filename"] for f in files[:50]]}
+
             with step(db, run, "placeholder_work"):
                 do_work(run)
+
+            with step(db, run, "set_final_status"):
+                set_status(run.repo_full_name, run.head_sha, "success",
+                           f"CodeScope: {len(files)} file(s) analyzed", inst)
+        
         except PermanentError as e:
             mark_failed(db, run, f"permanent: {e}")
             return
