@@ -9,8 +9,8 @@ from app.models import Run, StepRun, utcnow
 from app.worker.celery_app import celery_app
 from app.worker.exceptions import PermanentError, TransientError
 from app.github.auth import get_installation_id
-from app.github.client import get_pr_files, set_status
-
+from app.analysis.context import build_contexts, summarize_contexts
+from app.github.client import get_file_content, get_pr_diff, set_status
 logger = logging.getLogger(__name__)
 
 
@@ -97,16 +97,24 @@ def process_run(self, run_id: str):
                 set_status(run.repo_full_name, run.head_sha, "pending",
                            "CodeScope is reviewing this PR", inst)
 
-            with step(db, run, "fetch_files") as s:
-                files = get_pr_files(run.repo_full_name, run.pr_number, inst)
-                s.meta = {"file_count": len(files), "files": [f["filename"] for f in files[:50]]}
+            with step(db, run, "fetch_diff") as s:
+                diff_text = get_pr_diff(run.repo_full_name, run.pr_number, inst)
+                s.meta = {"diff_chars": len(diff_text)}
+
+            with step(db, run, "build_context") as s:
+                contexts = build_contexts(
+                    diff_text,
+                    lambda path: get_file_content(run.repo_full_name, path, run.head_sha, inst),
+                )
+                s.meta = summarize_contexts(contexts)
 
             with step(db, run, "placeholder_work"):
                 do_work(run)
 
+            n_funcs = sum(len(c.functions) for c in contexts)
             with step(db, run, "set_final_status"):
                 set_status(run.repo_full_name, run.head_sha, "success",
-                           f"CodeScope: {len(files)} file(s) analyzed", inst)
+                           f"CodeScope: {len(contexts)} file(s), {n_funcs} function(s) analyzed", inst)
         
         except PermanentError as e:
             mark_failed(db, run, f"permanent: {e}")

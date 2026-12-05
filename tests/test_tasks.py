@@ -31,7 +31,7 @@ def test_process_run_succeeds(client, monkeypatch):
     run_id = make_run(client)
     tasks.process_run.apply(args=[run_id])
     status, attempts, error, steps = get_run(run_id)
-    assert (status, attempts, error, steps) == ("succeeded", 1, None, 4)
+    assert (status, attempts, error, steps) == ("succeeded", 1, None, 5)
     
 
 def test_permanent_error_fails_fast(client, monkeypatch):
@@ -58,5 +58,6 @@ def test_finished_run_is_skipped(client, monkeypatch):
 @pytest.fixture(autouse=True)
 def fake_github(monkeypatch):
     monkeypatch.setattr(tasks, "get_installation_id", lambda repo: 1)
-    monkeypatch.setattr(tasks, "get_pr_files", lambda repo, pr, inst: [{"filename": "a.py"}])
+    monkeypatch.setattr(tasks, "get_pr_diff", lambda repo, pr, inst: "")
+    monkeypatch.setattr(tasks, "get_file_content", lambda *a, **k: None)
     monkeypatch.setattr(tasks, "set_status", lambda *a, **k: None)
