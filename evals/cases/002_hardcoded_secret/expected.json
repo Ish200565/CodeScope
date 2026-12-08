@@ -1,0 +1,1 @@
+{"path": "config.py", "expected": [{"category": "security", "kind": "hardcoded_secret", "line": 5}]}

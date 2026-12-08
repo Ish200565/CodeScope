@@ -29,20 +29,3 @@ def build_contexts(diff_text: str, read_file: Callable[[str], str | None]) -> li
         contexts.append(ctx)
     return contexts
 
-
-def summarize_contexts(contexts: list[FileContext]) -> dict:
-    """Compact summary for step_runs.meta (no source code)."""
-    return {
-        "file_count": len(contexts),
-        "function_count": sum(len(c.functions) for c in contexts),
-        "files": [
-            {
-                "path": c.path,
-                "status": c.status,
-                "functions": [f.name for f in c.functions],
-                "module_level_changes": len(c.module_level_changes),
-                "note": c.note,
-            }
-            for c in contexts
-        ],
-    }

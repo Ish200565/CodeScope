@@ -9,7 +9,7 @@ from app.models import Run, StepRun, utcnow
 from app.worker.celery_app import celery_app
 from app.worker.exceptions import PermanentError, TransientError
 from app.github.auth import get_installation_id
-from app.analysis.context import build_contexts, summarize_contexts
+from app.analysis.review_context import build_review_context
 from app.github.client import get_file_content, get_pr_diff, set_status
 logger = logging.getLogger(__name__)
 
@@ -102,19 +102,22 @@ def process_run(self, run_id: str):
                 s.meta = {"diff_chars": len(diff_text)}
 
             with step(db, run, "build_context") as s:
-                contexts = build_contexts(
-                    diff_text,
+                review = build_review_context(
+                    run.repo_full_name, run.pr_number, run.head_sha, diff_text,
                     lambda path: get_file_content(run.repo_full_name, path, run.head_sha, inst),
                 )
-                s.meta = summarize_contexts(contexts)
+                run.context = review.model_dump(mode="json")
+                s.meta = review.summary()
 
             with step(db, run, "placeholder_work"):
                 do_work(run)
 
-            n_funcs = sum(len(c.functions) for c in contexts)
+            n_funcs = sum(len(f.functions) for f in review.files)
+            n_findings = sum(len(f.bandit_findings) for f in review.files)
             with step(db, run, "set_final_status"):
                 set_status(run.repo_full_name, run.head_sha, "success",
-                           f"CodeScope: {len(contexts)} file(s), {n_funcs} function(s) analyzed", inst)
+                           f"CodeScope: {len(review.files)} file(s), {n_funcs} function(s), "
+                           f"{n_findings} scanner finding(s)", inst)
         
         except PermanentError as e:
             mark_failed(db, run, f"permanent: {e}")

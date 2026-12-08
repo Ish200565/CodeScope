@@ -52,3 +52,10 @@ def get_run(run_id: uuid.UUID, db: Session = Depends(get_db)):
     if run is None:
         raise HTTPException(status_code=404, detail="Run not found")
     return run_dict(run, with_steps=True)
+
+@router.get("/{run_id}/context")
+def get_run_context(run_id: uuid.UUID, db: Session = Depends(get_db)):
+    run = db.get(Run, run_id)
+    if run is None or run.context is None:
+        raise HTTPException(status_code=404, detail="No context stored for this run")
+    return run.context

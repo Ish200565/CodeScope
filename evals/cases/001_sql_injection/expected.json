@@ -1,0 +1,1 @@
+{"path": "db.py", "expected": [{"category": "security", "kind": "sql_injection", "line": 5}]}

@@ -1,3 +1,4 @@
+
 import pytest
 from app.models import Run
 from app.worker import tasks
@@ -61,3 +62,14 @@ def fake_github(monkeypatch):
     monkeypatch.setattr(tasks, "get_pr_diff", lambda repo, pr, inst: "")
     monkeypatch.setattr(tasks, "get_file_content", lambda *a, **k: None)
     monkeypatch.setattr(tasks, "set_status", lambda *a, **k: None)
+
+
+def test_context_endpoint(client):
+    from app.models import Run
+    run_id = make_run(client)
+    assert client.get(f"/runs/{run_id}/context").status_code == 404
+    with TestingSession() as db:
+        run = db.query(Run).one()
+        run.context = {"files": []}
+        db.commit()
+    assert client.get(f"/runs/{run_id}/context").json() == {"files": []}

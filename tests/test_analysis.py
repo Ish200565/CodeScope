@@ -163,3 +163,20 @@ def test_syntax_error_falls_back_to_hunks():
 def test_huge_file_is_skipped():
     ctx = build_contexts(AUTH_DIFF, lambda path: "x = 1\n" * 100_000)[0]
     assert "too large" in ctx.note and ctx.functions == []
+
+
+def test_eof_newline_only_change_is_ignored():
+    d = diff(
+        "diff --git a/t.py b/t.py",
+        "--- a/t.py",
+        "+++ b/t.py",
+        "@@ -1,2 +1,5 @@",
+        C("def a():"),
+        "-    return 1",
+        "\\ No newline at end of file",
+        "+    return 1",
+        "+",
+        "+def b():",
+        "+    return 2",
+    )
+    assert parse_diff(d)[0].changed_lines == [4, 5]

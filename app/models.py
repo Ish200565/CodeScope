@@ -24,9 +24,8 @@ class Run(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-
     steps: Mapped[list["StepRun"]] = relationship(back_populates="run", cascade="all, delete-orphan")
-
+    context: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 class StepRun(Base):
     __tablename__ = "step_runs"
 
