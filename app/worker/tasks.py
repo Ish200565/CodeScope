@@ -1,16 +1,18 @@
 import logging
-import time
 import uuid
 from contextlib import contextmanager
 
+from app.analysis.review_context import build_review_context
 from app.config import settings
 from app.db import SessionLocal
+from app.github.auth import get_installation_id
+from app.github.client import get_file_content, get_pr_diff, set_status
 from app.models import Run, StepRun, utcnow
+from app.review.baseline import scanner_review
+from app.review.poster import post_findings
 from app.worker.celery_app import celery_app
 from app.worker.exceptions import PermanentError, TransientError
-from app.github.auth import get_installation_id
-from app.analysis.review_context import build_review_context
-from app.github.client import get_file_content, get_pr_diff, set_status
+
 logger = logging.getLogger(__name__)
 
 
@@ -35,7 +37,7 @@ def step(db, run, name):
 
 
 def do_work(run: Run) -> None:
-    """Placeholder for the real pipeline (Days 4-7 and Week 2 replace this)."""
+    """Fault-injection hook (FAIL_MODE). Week 2 puts the agent call elsewhere."""
     mode = settings.fail_mode
     if mode == "transient":
         raise TransientError("simulated transient failure")
@@ -43,7 +45,7 @@ def do_work(run: Run) -> None:
         raise PermanentError("simulated permanent failure")
     if mode == "flaky" and run.attempts < 3:
         raise TransientError(f"simulated flaky failure on attempt {run.attempts}")
-    time.sleep(5)
+
 
 def mark_failed(db, run, message: str) -> None:
     run.status = "failed"
@@ -57,6 +59,16 @@ def mark_failed(db, run, message: str) -> None:
                        f"CodeScope failed: {message}", run.installation_id)
         except Exception:   # reporting must never mask the original failure
             logger.exception("could not report failure to GitHub for run %s", run.id)
+
+
+def step_done(db, run, name: str) -> bool:
+    return (
+        db.query(StepRun)
+        .filter(StepRun.run_id == run.id, StepRun.name == name, StepRun.status == "succeeded")
+        .first()
+        is not None
+    )
+
 
 @celery_app.task(
     bind=True,
@@ -109,16 +121,28 @@ def process_run(self, run_id: str):
                 run.context = review.model_dump(mode="json")
                 s.meta = review.summary()
 
+            with step(db, run, "review") as s:
+                findings = scanner_review(review)
+                s.meta = {
+                    "finding_count": len(findings),
+                    "findings": [f.model_dump() for f in findings],
+                }
+
             with step(db, run, "placeholder_work"):
                 do_work(run)
 
-            n_funcs = sum(len(f.functions) for f in review.files)
-            n_findings = sum(len(f.bandit_findings) for f in review.files)
+            if not step_done(db, run, "post_review"):   # a retried run must not post twice
+                with step(db, run, "post_review") as s:
+                    s.meta = post_findings(
+                        run.repo_full_name, run.pr_number, run.head_sha, review, findings, inst
+                    )
+
+            blocking = sum(1 for f in findings if f.is_blocking)
             with step(db, run, "set_final_status"):
-                set_status(run.repo_full_name, run.head_sha, "success",
-                           f"CodeScope: {len(review.files)} file(s), {n_funcs} function(s), "
-                           f"{n_findings} scanner finding(s)", inst)
-        
+                set_status(run.repo_full_name, run.head_sha,
+                           "failure" if blocking else "success",
+                           f"CodeScope: {len(findings)} finding(s), {blocking} blocking", inst)
+
         except PermanentError as e:
             mark_failed(db, run, f"permanent: {e}")
             return

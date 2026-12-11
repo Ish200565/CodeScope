@@ -32,7 +32,7 @@ def test_process_run_succeeds(client, monkeypatch):
     run_id = make_run(client)
     tasks.process_run.apply(args=[run_id])
     status, attempts, error, steps = get_run(run_id)
-    assert (status, attempts, error, steps) == ("succeeded", 1, None, 5)
+    assert (status, attempts, error, steps) == ("succeeded", 1, None, 7)
     
 
 def test_permanent_error_fails_fast(client, monkeypatch):
@@ -73,3 +73,17 @@ def test_context_endpoint(client):
         run.context = {"files": []}
         db.commit()
     assert client.get(f"/runs/{run_id}/context").json() == {"files": []}
+
+def test_review_is_not_posted_twice(client, monkeypatch):
+    from app.models import Run
+    calls = []
+    monkeypatch.setattr(tasks, "SessionLocal", TestingSession)
+    monkeypatch.setattr(tasks, "do_work", lambda run: None)
+    monkeypatch.setattr(tasks, "post_findings", lambda *a, **k: calls.append(1) or {"posted": False})
+    run_id = make_run(client)
+    tasks.process_run.apply(args=[run_id])
+    with TestingSession() as db:                  # simulate redelivery of the same job
+        db.query(Run).one().status = "queued"
+        db.commit()
+    tasks.process_run.apply(args=[run_id])
+    assert calls == [1]

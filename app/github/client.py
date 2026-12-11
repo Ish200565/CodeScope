@@ -83,3 +83,17 @@ def set_status(repo: str, sha: str, state: str, description: str, installation_i
         json={"state": state, "description": description[:140], "context": STATUS_CONTEXT},
     )
     check_response(resp)
+
+
+def post_review(repo: str, pr_number: int, commit_id: str, body: str,
+                comments: list[dict], installation_id: int) -> int | None:
+    """One review with inline comments. A single bad anchor fails the whole call (422)."""
+    payload = {"commit_id": commit_id, "body": body[:60000], "event": "COMMENT", "comments": comments}
+    resp = _request("POST", f"/repos/{repo}/pulls/{pr_number}/reviews", installation_id, json=payload)
+    if resp.status_code == 422 and comments:
+        # fall back to the summary alone: its table still lists every finding
+        payload = {"commit_id": commit_id, "event": "COMMENT",
+                   "body": body[:60000] + "\n\n_Some inline comments could not be placed._"}
+        resp = _request("POST", f"/repos/{repo}/pulls/{pr_number}/reviews", installation_id, json=payload)
+    check_response(resp)
+    return resp.json().get("id")
