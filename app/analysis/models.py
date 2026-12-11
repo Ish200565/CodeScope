@@ -29,6 +29,7 @@ class FileContext(BaseModel):
     fallback_snippet: str | None = None   # raw diff hunks when AST isn't usable
     note: str | None = None               # why we fell back
     bandit_findings: list[BanditFinding] = []
+    diff_lines: list[int] = []
 
 class ReviewContext(BaseModel):
     repo: str

@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from unidiff import PatchSet
 from unidiff.errors import UnidiffParseError
-
+from dataclasses import dataclass, field
 from app.worker.exceptions import PermanentError
 
 
@@ -12,7 +12,7 @@ class ChangedFile:
     status: str
     changed_lines: list[int]
     hunk_text: str
-
+    diff_lines: list[int] = field(default_factory=list) 
 
 def _flush(removed: list[str], added: list[tuple[str, int]], anchor: int, lines: set[int]) -> None:
     """Resolve one contiguous block of -/+ lines into meaningful new-side changed lines."""
@@ -30,7 +30,6 @@ def _flush(removed: list[str], added: list[tuple[str, int]], anchor: int, lines:
     if pool and not real_added:         # genuine pure deletion: blame the line above it
         lines.add(max(anchor, 1))
 
-
 def parse_diff(diff_text: str) -> list[ChangedFile]:
     """Python files touched by a unified diff, with new-side changed line numbers."""
     try:
@@ -46,6 +45,7 @@ def parse_diff(diff_text: str) -> list[ChangedFile]:
             continue
 
         lines: set[int] = set()
+        visible: set[int] = set()
         for hunk in pf:
             last = hunk.target_start - 1                 # last surviving new-side line seen
             removed: list[str] = []
@@ -57,12 +57,13 @@ def parse_diff(diff_text: str) -> list[ChangedFile]:
                     removed.append(line.value)
                 elif line.is_added:
                     added.append((line.value, line.target_line_no))
+                    visible.add(line.target_line_no)
                 else:                                    # a context line closes the change block
+                    visible.add(line.target_line_no)
                     _flush(removed, added, last, lines)
                     removed, added = [], []
                     last = line.target_line_no
-            _flush(removed, added, last, lines)
-            
+            _flush(removed, added, last, lines)          # block at the end of the hunk
 
         if pf.is_added_file:
             status = "added"
@@ -71,5 +72,7 @@ def parse_diff(diff_text: str) -> list[ChangedFile]:
         else:
             status = "modified"
 
-        result.append(ChangedFile(pf.path, status, sorted(lines), "".join(str(h) for h in pf)))
+        result.append(
+            ChangedFile(pf.path, status, sorted(lines), "".join(str(h) for h in pf), sorted(visible))
+        )
     return result

@@ -13,7 +13,7 @@ def build_contexts(diff_text: str, read_file: Callable[[str], str | None]) -> li
     """Pure function: no GitHub, no database. `read_file(path)` returns the file at head."""
     contexts: list[FileContext] = []
     for cf in parse_diff(diff_text)[:MAX_FILES]:
-        ctx = FileContext(path=cf.path, status=cf.status)
+        ctx = FileContext(path=cf.path, status=cf.status, diff_lines=cf.diff_lines)
         snippet = cf.hunk_text[:MAX_SNIPPET_CHARS]
         source = read_file(cf.path)
 
