@@ -12,6 +12,7 @@ from app.review.baseline import scanner_review
 from app.review.poster import post_findings
 from app.worker.celery_app import celery_app
 from app.worker.exceptions import PermanentError, TransientError
+from app.review.analyzer import combine, llm_review
 
 logger = logging.getLogger(__name__)
 
@@ -123,8 +124,14 @@ def process_run(self, run_id: str):
 
             with step(db, run, "review") as s:
                 findings = scanner_review(review)
+                notes: dict = {}
+                if settings.llm_review_enabled:
+                    llm_findings, llm_errors = llm_review(review)
+                    findings = combine(llm_findings, findings)
+                    notes = {"llm_findings": len(llm_findings), "llm_errors": llm_errors}
                 s.meta = {
                     "finding_count": len(findings),
+                    **notes,
                     "findings": [f.model_dump() for f in findings],
                 }
 
