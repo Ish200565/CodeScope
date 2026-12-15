@@ -12,3 +12,5 @@ cryptography
 unidiff
 bandit
 pytest
+langchain-core
+langchain-groq
